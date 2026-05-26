@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tower Builder with Residents</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #111;
+      color: #fff;
+      font-family: Arial, Helvetica, sans-serif;
+      height: 100%;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    #game {
+      border: 4px solid #4a90e2;
+      background: linear-gradient(180deg, #0f1420 0%, #1f293a 100%);
+      box-shadow: 0 0 30px rgba(0,0,0,0.6);
+    }
+    .help {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      font-size: 14px;
+      color: #eee;
+      opacity: 0.8;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="420" height="720"></canvas>
+  <div class="help">Clique ou pressione Espaço para soltar o bloco.</div>
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const width = canvas.width;
+    const height = canvas.height;
+
+    const blockHeight = 44;
+    const floorHeight = 8;
+    const startWidth = 280;
+    const speedBase = 2.2;
+
+    let blocks = [];
+    let current;
+    let fallingPieces = [];
+    let running = true;
+    let score = 0;
+    let level = 1;
+    let speed = speedBase;
+    let gameOver = false;
+    let justStarted = true;
+    let nextResidentId = 0;
+
+    function randomInt(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    function resetGame() {
+      blocks = [{ x: (width - startWidth) / 2, y: height - blockHeight - floorHeight, width: startWidth, residents: 0, color: '#2777d2' }];
+      current = createBlock();
+      fallingPieces = [];
+      running = true;
+      score = 0;
+      level = 1;
+      speed = speedBase;
+      gameOver = false;
+      justStarted = false;
+    }
+
+    function createBlock() {
+      const topBlock = blocks[blocks.length - 1];
+      const nextY = topBlock ? topBlock.y - blockHeight : height - blockHeight - floorHeight;
+      const widthRange = Math.max(90, topBlock ? Math.min(startWidth, topBlock.width + 20) : startWidth);
+      const block = {
+        x: -widthRange,
+        y: nextY,
+        width: widthRange,
+        height: blockHeight,
+        dx: speed,
+        color: '#59b0f1',
+        residents: 0,
+        placed: false
+      };
+      return block;
+    }
+
+    function placeBlock() {
+      if (!current || gameOver) return;
+      const below = blocks[blocks.length - 1];
+      const left = Math.max(current.x, below.x);
+      const right = Math.min(current.x + current.width, below.x + below.width);
+      const overlap = right - left;
+
+      if (overlap <= 0) {
+        startGameOver();
+        return;
+      }
+
+      const placedBlock = {
+        x: left,
+        y: current.y,
+        width: overlap,
+        height: blockHeight,
+        color: '#4ec26f',
+        residents: randomInt(1, 3),
+        residentsFallen: false,
+        dx: 0,
+        dy: 0,
+      };
+      blocks.push(placedBlock);
+      score += 100;
+
+      const leftoverLeft = left - current.x;
+      const leftoverRight = current.x + current.width - right;
+      if (leftoverLeft > 0) {
+        fallingPieces.push(createFallingPiece(current.x, current.y, leftoverLeft, blockHeight, '#d24f4f'));
+      }
+      if (leftoverRight > 0) {
+        fallingPieces.push(createFallingPiece(right, current.y, leftoverRight, blockHeight, '#d24f4f'));
+      }
+
+      if (placedBlock.y <= 0) {
+        level += 1;
+        speed += 0.8;
+        score += 500;
+        blocks = [{ x: (width - startWidth) / 2, y: height - blockHeight - floorHeight, width: startWidth, residents: 0, color: '#2777d2' }];
+      }
+
+      current = createBlock();
+    }
+
+    function startGameOver() {
+      gameOver = true;
+      running = false;
+      fallingPieces = [];
+      blocks.forEach(block => {
+        if (block.residents > 0) {
+          fallingPieces.push({ x: block.x, y: block.y, width: block.width, height: block.height, color: '#4ec26f', dy: 0, residents: block.residents });
+        } else {
+          fallingPieces.push({ x: block.x, y: block.y, width: block.width, height: block.height, color: block.color, dy: 0, residents: 0 });
+        }
+      });
+      current = null;
+    }
+
+    function createFallingPiece(x, y, w, h, color) {
+      return { x, y, width: w, height: h, color, dy: 0, dx: 0, residents: 0 };
+    }
+
+    function update() {
+      if (!running && !gameOver) return;
+
+      if (current && !gameOver) {
+        current.x += current.dx;
+        if (current.x + current.width > width || current.x < 0) {
+          current.dx *= -1;
+        }
+      }
+
+      fallingPieces.forEach(piece => {
+        piece.dy += 0.45;
+        piece.y += piece.dy;
+      });
+      fallingPieces = fallingPieces.filter(piece => piece.y < height + 120);
+    }
+
+    function drawBlock(block) {
+      ctx.fillStyle = block.color;
+      ctx.fillRect(block.x, block.y, block.width, block.height);
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(block.x, block.y, block.width, block.height);
+      if (block.residents > 0) {
+        drawResidents(block);
+      }
+    }
+
+    function drawResidents(block) {
+      const count = block.residents;
+      const gap = block.width / (count + 1);
+      const baseY = block.y + block.height / 2 + 2;
+      for (let i = 1; i <= count; i++) {
+        const cx = block.x + gap * i;
+        const cy = baseY - 8;
+        ctx.fillStyle = '#ffdd99';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + 6);
+        ctx.lineTo(cx, cy + 16);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx - 5, cy + 12);
+        ctx.lineTo(cx + 5, cy + 12);
+        ctx.stroke();
+      }
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = '#121a2b';
+      ctx.fillRect(0, 0, width, height);
+
+      // ground
+      ctx.fillStyle = '#222b3b';
+      ctx.fillRect(0, height - floorHeight, width, floorHeight);
+
+      blocks.forEach(drawBlock);
+      if (current) drawBlock(current);
+      fallingPieces.forEach(drawBlock);
+
+      ctx.fillStyle = '#fff';
+      ctx.font = '18px Arial';
+      ctx.fillText(`Score: ${score}`, 16, 28);
+      ctx.fillText(`Level: ${level}`, 16, 52);
+      ctx.fillText(`Stack: ${blocks.length - 1}`, 16, 76);
+
+      if (justStarted) {
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(20, 120, width - 40, 160);
+        ctx.fillStyle = '#fff';
+        ctx.font = '22px Arial';
+        ctx.fillText('Tower Builder with Residents', 34, 170);
+        ctx.font = '16px Arial';
+        ctx.fillText('Clique ou pressione Espaço para soltar cada andar.', 34, 210);
+        ctx.fillText('Alinhe os blocos e leve os moradores até o topo.', 34, 240);
+      }
+
+      if (gameOver) {
+        ctx.fillStyle = 'rgba(0,0,0,0.75)';
+        ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = '#ff5e5e';
+        ctx.font = '44px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('Game Over', width / 2, height / 2 - 20);
+        ctx.fillStyle = '#fff';
+        ctx.font = '18px Arial';
+        ctx.fillText('Clique ou pressione Espaço para reiniciar', width / 2, height / 2 + 22);
+        ctx.textAlign = 'start';
+      }
+    }
+
+    function loop() {
+      update();
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    function userAction() {
+      if (gameOver) {
+        resetGame();
+        return;
+      }
+      if (justStarted) {
+        justStarted = false;
+      }
+      placeBlock();
+    }
+
+    window.addEventListener('keydown', (event) => {
+      if (event.code === 'Space') {
+        event.preventDefault();
+        userAction();
+      }
+    });
+    canvas.addEventListener('mousedown', userAction);
+    canvas.addEventListener('touchstart', (event) => {
+      event.preventDefault();
+      userAction();
+    }, { passive: false });
+
+    resetGame();
+    loop();
+  </script>
+</body>
+</html>
